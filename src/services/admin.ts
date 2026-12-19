@@ -1,4 +1,4 @@
-import { adminFetch } from '@/src/lib/admin-fetch';
+import { adminFetch, adminStream } from '@/src/lib/admin-fetch';
 import type {
   AccountTodayStats,
   AdminAccount,
@@ -167,9 +167,43 @@ export function getAccountTodayStats(accountId: number) {
 }
 
 export function testAccount(accountId: number) {
-  return adminFetch(`/api/v1/admin/accounts/${accountId}/test`, {
-    method: 'POST',
-  });
+  return adminStream(`/api/v1/admin/accounts/${accountId}/test`, { method: 'POST', body: '{}' }).then(parseAccountTestStream);
+}
+
+export type AccountTestResult = { success: boolean; model?: string; text: string; error?: string };
+
+/** The test endpoint replies with SSE (`data: {...}` lines), not the JSON envelope. */
+export function parseAccountTestStream(raw: string): AccountTestResult {
+  const result: AccountTestResult = { success: false, text: '' };
+  let completed = false;
+  for (const line of raw.split(/\r?\n/)) {
+    const match = line.match(/^data:\s*(.*)$/);
+    if (!match || !match[1]) continue;
+    let event: { type?: string; text?: string; model?: string; success?: boolean; error?: string };
+    try {
+      event = JSON.parse(match[1]);
+    } catch {
+      continue;
+    }
+    if (event.type === 'test_start' && event.model) result.model = event.model;
+    if (event.type === 'content' && event.text) result.text += event.text;
+    if (event.type === 'error') result.error = event.error || '测试失败';
+    if (event.type === 'test_complete') {
+      completed = true;
+      result.success = Boolean(event.success) && !result.error;
+      if (event.error) result.error = event.error;
+    }
+  }
+  if (!completed && !result.error) {
+    // Non-SSE body: probably a JSON error envelope.
+    try {
+      const json = JSON.parse(raw);
+      result.error = json.message || json.reason || '测试失败';
+    } catch {
+      result.error = '测试未返回结果';
+    }
+  }
+  return result;
 }
 
 export function refreshAccount(accountId: number) {

@@ -62,3 +62,33 @@ export async function adminFetch<T>(
 
   return json.data as T;
 }
+
+/** Raw-text request for endpoints that respond with SSE instead of the JSON envelope. */
+export async function adminStream(path: string, init: RequestInit = {}): Promise<string> {
+  const baseUrl = adminConfigState.baseUrl.trim().replace(/\/$/, '');
+  const adminApiKey = adminConfigState.adminApiKey.trim();
+
+  if (!baseUrl) throw new Error('BASE_URL_REQUIRED');
+  if (!adminApiKey) throw new Error('ADMIN_API_KEY_REQUIRED');
+
+  const headers = new Headers(init.headers);
+  headers.set('Content-Type', 'application/json');
+  headers.set('Accept', 'text/event-stream');
+  headers.set('x-api-key', adminApiKey);
+
+  const response = await fetch(buildRequestUrl(baseUrl, path), { ...init, headers });
+  const rawText = await response.text();
+
+  if (!response.ok) {
+    let message = `HTTP ${response.status}`;
+    try {
+      const json = JSON.parse(rawText) as ApiEnvelope<unknown>;
+      message = json.reason || json.message || message;
+    } catch {
+      // body was not JSON; keep the status-code message
+    }
+    throw new Error(message);
+  }
+
+  return rawText;
+}

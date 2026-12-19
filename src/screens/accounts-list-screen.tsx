@@ -252,8 +252,11 @@ export function AccountsListScreen({ safeAreaEdges }: AccountsListScreenProps) {
                     event.stopPropagation();
                     setTestingAccountId(account.id);
                     testMutation.mutate(account.id, {
-                      onSuccess: () => {
-                        setTestFeedbackByAccountId((current) => ({ ...current, [account.id]: '测试成功' }));
+                      onSuccess: (result) => {
+                        const message = result.success
+                          ? `测试成功${result.model ? `（${result.model}）` : ''}`
+                          : result.error || '测试失败';
+                        setTestFeedbackByAccountId((current) => ({ ...current, [account.id]: message }));
                       },
                       onError: (error) => {
                         const message = error instanceof Error && error.message ? error.message : '测试失败';
