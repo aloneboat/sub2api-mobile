@@ -48,6 +48,7 @@ export default function RootLayout() {
             <Stack.Screen name="users/[id]" options={{ ...detailScreenOptions, title: '用户详情' }} />
             <Stack.Screen name="users/create-account" options={{ ...detailScreenOptions, title: '添加账号' }} />
             <Stack.Screen name="users/create-user" options={{ ...detailScreenOptions, title: '添加用户' }} />
+            <Stack.Screen name="accounts/[id]" options={{ ...detailScreenOptions, title: '账号详情' }} />
             <Stack.Screen name="accounts/create" options={{ ...detailScreenOptions, title: '添加账号' }} />
             <Stack.Screen name="accounts/overview" options={{ ...detailScreenOptions, title: '账号清单' }} />
           </Stack>

@@ -191,8 +191,17 @@ export type AdminAccount = {
   current_concurrency?: number;
   rate_multiplier?: number;
   error_message?: string;
+  notes?: string | null;
+  created_at?: string;
   updated_at?: string;
   last_used_at?: string | null;
+  expires_at?: number | null;
+  rate_limited_at?: string | null;
+  rate_limit_reset_at?: string | null;
+  overload_until?: string | null;
+  temp_unschedulable_until?: string | null;
+  temp_unschedulable_reason?: string;
+  proxy_id?: number | null;
   group_ids?: number[];
   groups?: AdminGroup[];
   extra?: Record<string, string | number | boolean | null>;

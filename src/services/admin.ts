@@ -87,6 +87,18 @@ export function getUsageStats(params: {
   return adminFetch<UsageStats>(`/api/v1/admin/usage/stats${buildQuery(params)}`);
 }
 
+export const LIST_PAGE_SIZE = 20;
+
+/** Returns the next page number, or undefined when the last page has been loaded. */
+export function getNextPageParam<T>(lastPage: PaginatedData<T>, allPages: PaginatedData<T>[]) {
+  const loaded = allPages.reduce((sum, page) => sum + (page.items?.length ?? 0), 0);
+  const total = Number(lastPage.total ?? 0);
+  if (!lastPage.items?.length) return undefined;
+  if (total > 0 && loaded >= total) return undefined;
+  if (lastPage.pages && lastPage.page >= lastPage.pages) return undefined;
+  return (lastPage.page || allPages.length) + 1;
+}
+
 export function listUsers(search = '') {
   return adminFetch<PaginatedData<AdminUser>>(
     `/api/v1/admin/users${buildQuery({ page: 1, page_size: 20, search: search.trim() })}`
@@ -145,10 +157,55 @@ export function getGroup(groupId: number) {
   return adminFetch<AdminGroup>(`/api/v1/admin/groups/${groupId}`);
 }
 
-export function listAccounts(search = '') {
+export type AccountListParams = {
+  search?: string;
+  status?: string;
+  platform?: string;
+  sort_by?: string;
+  sort_order?: 'asc' | 'desc';
+  page?: number;
+  page_size?: number;
+};
+
+export function listAccounts(searchOrParams: string | AccountListParams = '') {
+  const params = typeof searchOrParams === 'string' ? { search: searchOrParams } : searchOrParams;
   return adminFetch<PaginatedData<AdminAccount>>(
-    `/api/v1/admin/accounts${buildQuery({ page: 1, page_size: 20, search: search.trim() })}`
+    `/api/v1/admin/accounts${buildQuery({
+      page: params.page ?? 1,
+      page_size: params.page_size ?? LIST_PAGE_SIZE,
+      search: params.search?.trim(),
+      status: params.status,
+      platform: params.platform,
+      sort_by: params.sort_by,
+      sort_order: params.sort_order,
+    })}`
   );
+}
+
+export function getBatchAccountTodayStats(accountIds: number[]) {
+  return adminFetch<{ stats: Record<string, AccountTodayStats> }>('/api/v1/admin/accounts/today-stats/batch', {
+    method: 'POST',
+    body: JSON.stringify({ account_ids: accountIds }),
+  });
+}
+
+export function updateAccount(accountId: number, body: Partial<Pick<AdminAccount, 'name' | 'priority' | 'concurrency' | 'rate_multiplier'>> & { notes?: string }) {
+  return adminFetch<AdminAccount>(`/api/v1/admin/accounts/${accountId}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteAccount(accountId: number) {
+  return adminFetch<{ message: string }>(`/api/v1/admin/accounts/${accountId}`, { method: 'DELETE' });
+}
+
+export function clearAccountError(accountId: number) {
+  return adminFetch<AdminAccount>(`/api/v1/admin/accounts/${accountId}/clear-error`, { method: 'POST' });
+}
+
+export function clearAccountRateLimit(accountId: number) {
+  return adminFetch<AdminAccount>(`/api/v1/admin/accounts/${accountId}/clear-rate-limit`, { method: 'POST' });
 }
 
 export function getAccount(accountId: number) {
