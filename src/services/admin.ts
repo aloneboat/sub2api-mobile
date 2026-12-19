@@ -16,6 +16,7 @@ import type {
   PaginatedData,
   UsageStats,
   UserUsageSummary,
+  UserUsageTrendPoint,
 } from '@/src/types/admin';
 
 function buildQuery(params: Record<string, string | number | boolean | null | undefined>) {
@@ -89,6 +90,22 @@ export function getUsageStats(params: {
 
 export const LIST_PAGE_SIZE = 20;
 
+export function listUsers(
+  search = '',
+  page = 1,
+  options: { sort_by?: string; sort_order?: 'asc' | 'desc'; page_size?: number } = {}
+) {
+  return adminFetch<PaginatedData<AdminUser>>(
+    `/api/v1/admin/users${buildQuery({
+      page,
+      page_size: options.page_size ?? LIST_PAGE_SIZE,
+      search: search.trim(),
+      sort_by: options.sort_by,
+      sort_order: options.sort_order,
+    })}`
+  );
+}
+
 /** Returns the next page number, or undefined when the last page has been loaded. */
 export function getNextPageParam<T>(lastPage: PaginatedData<T>, allPages: PaginatedData<T>[]) {
   const loaded = allPages.reduce((sum, page) => sum + (page.items?.length ?? 0), 0);
@@ -99,10 +116,36 @@ export function getNextPageParam<T>(lastPage: PaginatedData<T>, allPages: Pagina
   return (lastPage.page || allPages.length) + 1;
 }
 
-export function listUsers(search = '') {
-  return adminFetch<PaginatedData<AdminUser>>(
-    `/api/v1/admin/users${buildQuery({ page: 1, page_size: 20, search: search.trim() })}`
+export type UserUsageTotals = { requests: number; tokens: number; cost: number };
+
+/**
+ * Aggregated usage per user in one request, via the dashboard users-trend endpoint
+ * (rows are per day per user; we sum them). Users with no usage are absent.
+ */
+export async function getUsersUsageTotals(params: { start_date: string; end_date: string; limit?: number }) {
+  const data = await adminFetch<{ trend?: UserUsageTrendPoint[] } | UserUsageTrendPoint[]>(
+    `/api/v1/admin/dashboard/users-trend${buildQuery({ ...params, granularity: 'day', limit: params.limit ?? 1000 })}`
   );
+  const rows = Array.isArray(data) ? data : data?.trend ?? [];
+  const totals = new Map<number, UserUsageTotals>();
+  rows.forEach((row) => {
+    const current = totals.get(row.user_id) ?? { requests: 0, tokens: 0, cost: 0 };
+    current.requests += Number(row.requests ?? 0);
+    current.tokens += Number(row.tokens ?? 0);
+    current.cost += Number(row.actual_cost ?? row.cost ?? 0);
+    totals.set(row.user_id, current);
+  });
+  return totals;
+}
+
+export async function listAllUsers(search = '') {
+  const first = await listUsers(search, 1, { page_size: 1000, sort_by: 'last_used_at', sort_order: 'desc' });
+  const items = [...(first.items ?? [])];
+  for (let page = 2; page <= (first.pages ?? 1); page += 1) {
+    const next = await listUsers(search, page, { page_size: 1000, sort_by: 'last_used_at', sort_order: 'desc' });
+    items.push(...(next.items ?? []));
+  }
+  return items;
 }
 
 export function getUser(userId: number) {
@@ -239,7 +282,6 @@ export function testAccount(accountId: number, platform?: string) {
     body: JSON.stringify(modelId ? { model_id: modelId } : {}),
   }).then(parseAccountTestStream);
 }
-
 
 export type AccountTestResult = { success: boolean; model?: string; text: string; error?: string };
 

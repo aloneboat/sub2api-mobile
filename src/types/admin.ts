@@ -234,3 +234,14 @@ export type CreateUserRequest = {
   concurrency?: number;
   [key: string]: string | number | boolean | null | undefined;
 };
+
+export type UserUsageTrendPoint = {
+  date: string;
+  user_id: number;
+  email?: string;
+  username?: string;
+  requests: number;
+  tokens: number;
+  cost: number;
+  actual_cost: number;
+};
