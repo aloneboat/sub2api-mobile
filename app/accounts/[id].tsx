@@ -146,7 +146,7 @@ export default function AccountDetailScreen() {
   });
 
   const testMutation = useMutation({
-    mutationFn: () => testAccount(accountId),
+    mutationFn: () => testAccount(accountId, account?.platform),
     onSuccess: (result) => {
       setFeedback(
         result.success

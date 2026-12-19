@@ -223,9 +223,23 @@ export function getAccountTodayStats(accountId: number) {
   return adminFetch<AccountTodayStats>(`/api/v1/admin/accounts/${accountId}/today-stats`);
 }
 
-export function testAccount(accountId: number) {
-  return adminStream(`/api/v1/admin/accounts/${accountId}/test`, { method: 'POST', body: '{}' }).then(parseAccountTestStream);
+/** Per-platform model used for connection tests; other platforms use the server default. */
+const TEST_MODEL_BY_PLATFORM: Record<string, string> = {
+  openai: 'gpt-5.6-sol',
+};
+
+export function getAccountTestModel(platform?: string) {
+  return platform ? TEST_MODEL_BY_PLATFORM[platform.toLowerCase()] : undefined;
 }
+
+export function testAccount(accountId: number, platform?: string) {
+  const modelId = getAccountTestModel(platform);
+  return adminStream(`/api/v1/admin/accounts/${accountId}/test`, {
+    method: 'POST',
+    body: JSON.stringify(modelId ? { model_id: modelId } : {}),
+  }).then(parseAccountTestStream);
+}
+
 
 export type AccountTestResult = { success: boolean; model?: string; text: string; error?: string };
 

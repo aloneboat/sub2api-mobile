@@ -105,7 +105,7 @@ export function AccountsListScreen({ safeAreaEdges }: AccountsListScreenProps) {
   });
 
   const testMutation = useMutation({
-    mutationFn: (accountId: number) => testAccount(accountId),
+    mutationFn: (account: AdminAccount) => testAccount(account.id, account.platform),
   });
 
   const errorMessage = accountsQuery.error instanceof Error ? accountsQuery.error.message : '';
@@ -222,7 +222,7 @@ export function AccountsListScreen({ safeAreaEdges }: AccountsListScreenProps) {
                   onPress={(event) => {
                     event.stopPropagation();
                     setTestingAccountId(account.id);
-                    testMutation.mutate(account.id, {
+                    testMutation.mutate(account, {
                       onSuccess: (result) => {
                         setTestFeedbackByAccountId((current) => ({
                           ...current,
