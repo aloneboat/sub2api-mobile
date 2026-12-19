@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,11 +9,19 @@ import { formatTokenValue } from '@/src/lib/formatters';
 import { DonutChartCard } from '@/src/components/donut-chart-card';
 import { LineTrendChart } from '@/src/components/line-trend-chart';
 import { getAdminSettings, getDashboardModels, getDashboardStats, getDashboardTrend, listAccounts } from '@/src/services/admin';
+import {
+  STATS_RANGE_LABEL,
+  STATS_RANGE_OPTIONS,
+  getStatsDateRange,
+  setStatsRange,
+  statsRangeState,
+} from '@/src/store/stats-range';
+import type { StatsRangeKey } from '@/src/store/stats-range';
 import { adminConfigState, hasAuthenticatedAdminSession } from '@/src/store/admin-config';
 
 const { useSnapshot } = require('valtio/react');
 
-type RangeKey = '24h' | '7d' | '30d';
+type RangeKey = StatsRangeKey;
 
 const colors = {
   page: '#f4efe4',
@@ -29,17 +37,8 @@ const colors = {
   success: '#1d5f55',
 };
 
-const RANGE_OPTIONS: Array<{ key: RangeKey; label: string }> = [
-  { key: '24h', label: '24H' },
-  { key: '7d', label: '7D' },
-  { key: '30d', label: '30D' },
-];
-
-const RANGE_TITLE_MAP: Record<RangeKey, string> = {
-  '24h': '24H',
-  '7d': '7D',
-  '30d': '30D',
-};
+const RANGE_OPTIONS = STATS_RANGE_OPTIONS;
+const RANGE_TITLE_MAP = STATS_RANGE_LABEL;
 
 function hasAccountError(account: { status?: string; error_message?: string | null }) {
   return Boolean(account.status === 'error' || account.error_message);
@@ -73,26 +72,7 @@ function hasAccountRateLimited(account: {
   });
 }
 
-function getDateRange(rangeKey: RangeKey) {
-  const end = new Date();
-  const start = new Date();
-
-  if (rangeKey === '24h') {
-    start.setHours(end.getHours() - 23, 0, 0, 0);
-  } else if (rangeKey === '30d') {
-    start.setDate(end.getDate() - 29);
-  } else {
-    start.setDate(end.getDate() - 6);
-  }
-
-  const toDate = (value: Date) => value.toISOString().slice(0, 10);
-
-  return {
-    start_date: toDate(start),
-    end_date: toDate(end),
-    granularity: rangeKey === '24h' ? ('hour' as const) : ('day' as const),
-  };
-}
+const getDateRange = getStatsDateRange;
 
 function formatNumber(value?: number) {
   if (typeof value !== 'number' || Number.isNaN(value)) return '--';
@@ -169,7 +149,8 @@ function StatCard({ title, value, detail }: { title: string; value: string; deta
 export default function MonitorScreen() {
   const config = useSnapshot(adminConfigState);
   const hasAccount = hasAuthenticatedAdminSession(config);
-  const [rangeKey, setRangeKey] = useState<RangeKey>('7d');
+  const { key: rangeKey } = useSnapshot(statsRangeState) as { key: RangeKey };
+  const setRangeKey = setStatsRange;
   const range = useMemo(() => getDateRange(rangeKey), [rangeKey]);
 
   const statsQuery = useQuery({

@@ -9,6 +9,7 @@ import { formatCompactNumber, formatTokenValue } from '@/src/lib/formatters';
 import { queryClient } from '@/src/lib/query-client';
 import { getNextPageParam, getUser, getUsersUsageTotals, listAllUsers, listUserApiKeys, listUsers } from '@/src/services/admin';
 import type { UserUsageTotals } from '@/src/services/admin';
+import { STATS_RANGE_LABEL, getStatsDateRange, statsRangeState } from '@/src/store/stats-range';
 import { adminConfigState, hasAuthenticatedAdminSession } from '@/src/store/admin-config';
 import type { AdminUser } from '@/src/types/admin';
 
@@ -36,28 +37,6 @@ const SORT_OPTIONS: Array<[SortKey, string]> = [
   ['tokens', 'Token'],
   ['requests', '请求'],
 ];
-type RangeKey = '24h' | '7d' | '30d';
-
-function getDateRange(rangeKey: RangeKey) {
-  const end = new Date();
-  const start = new Date();
-
-  if (rangeKey === '24h') {
-    start.setHours(end.getHours() - 23, 0, 0, 0);
-  } else if (rangeKey === '30d') {
-    start.setDate(end.getDate() - 29);
-  } else {
-    start.setDate(end.getDate() - 6);
-  }
-
-  const toDate = (value: Date) => value.toISOString().slice(0, 10);
-
-  return {
-    start_date: toDate(start),
-    end_date: toDate(end),
-    granularity: rangeKey === '24h' ? ('hour' ) : ('day' ),
-  };
-}
 
 function formatCost(value?: number) {
   if (typeof value !== 'number' || Number.isNaN(value)) return '$0.00';
@@ -114,7 +93,7 @@ function MetricTile({ title, value, tone = 'default' }: { title: string; value: 
   );
 }
 
-function UserCard({ user, usage }: { user: AdminUser; usage?: UserUsageTotals }) {
+function UserCard({ user, usage, rangeLabel }: { user: AdminUser; usage?: UserUsageTotals; rangeLabel: string }) {
   const isAdmin = user.role?.trim().toLowerCase() === 'admin';
   const userNameLabel = getUserNameLabel(user);
   const statusLabel = `${isAdmin ? 'admin · ' : ''}${user.status || 'active'} · ${userNameLabel}`;
@@ -135,9 +114,9 @@ function UserCard({ user, usage }: { user: AdminUser; usage?: UserUsageTotals })
       </View>
 
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-        <MetricTile title="7天消费" value={formatCost(totalCost)} tone="accent" />
-        <MetricTile title="7天 Token" value={formatTokenValue(totalTokens)} />
-        <MetricTile title="7天请求" value={formatCompactNumber(totalRequests)} />
+        <MetricTile title={`${rangeLabel} 消费`} value={formatCost(totalCost)} tone="accent" />
+        <MetricTile title={`${rangeLabel} Token`} value={formatTokenValue(totalTokens)} />
+        <MetricTile title={`${rangeLabel} 请求`} value={formatCompactNumber(totalRequests)} />
       </View>
     </View>
   );
@@ -152,9 +131,11 @@ export default function UsersScreen() {
   const debouncedSearchText = useDebouncedValue(searchText, 250);
   const usageSort = sortKey !== 'last_used';
 
-  const usageRange = useMemo(() => getDateRange('7d'), []);
+  const { key: rangeKey } = useSnapshot(statsRangeState);
+  const rangeLabel = STATS_RANGE_LABEL[rangeKey as keyof typeof STATS_RANGE_LABEL];
+  const usageRange = useMemo(() => getStatsDateRange(rangeKey), [rangeKey]);
 
-  // One aggregated request for every user's 7-day usage (cards + usage sorting).
+  // One aggregated request for every user's usage in the overview's selected range (cards + usage sorting).
   const usageQuery = useQuery({
     queryKey: ['users-usage-totals', usageRange.start_date, usageRange.end_date],
     queryFn: () => getUsersUsageTotals({ start_date: usageRange.start_date, end_date: usageRange.end_date, limit: 5000 }),
@@ -172,7 +153,7 @@ export default function UsersScreen() {
     enabled: hasAccount && !usageSort,
   });
 
-  // Usage sorts need every user (the list API can't sort by 7-day usage), then sort on-device.
+  // Usage sorts need every user (the list API can't sort by ranged usage), then sort on-device.
   const allUsersQuery = useQuery({
     queryKey: ['users-all', debouncedSearchText],
     queryFn: () => listAllUsers(debouncedSearchText),
@@ -268,7 +249,7 @@ export default function UsersScreen() {
               </Pressable>
             );
           })}
-          {usageSort ? <Text style={{ marginLeft: 'auto', fontSize: 11, color: '#9b9081' }}>近 7 天</Text> : null}
+          <Text style={{ marginLeft: 'auto', fontSize: 11, color: '#9b9081' }}>统计 {rangeLabel}</Text>
         </View>
 
         {!hasAccount ? (
@@ -329,7 +310,7 @@ export default function UsersScreen() {
                   router.push(`/users/${item.id}`);
                 }}
               >
-                <UserCard user={item} usage={usageByUserId?.get(item.id)} />
+                <UserCard user={item} usage={usageByUserId?.get(item.id)} rangeLabel={rangeLabel} />
               </Pressable>
             )}
           />

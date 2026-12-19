@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { KeyRound, Plus, Search, ShieldCheck, ShieldOff } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
@@ -11,13 +11,26 @@ import { useDebouncedValue } from '@/src/hooks/use-debounced-value';
 import { getAccountVisualStatus, getAccountError } from '@/src/lib/account-status';
 import { formatTokenValue } from '@/src/lib/formatters';
 import {
-  getBatchAccountTodayStats,
+  getUsageStats,
   getNextPageParam,
   listAccounts,
   setAccountSchedulable,
   testAccount,
 } from '@/src/services/admin';
-import type { AccountTodayStats, AdminAccount } from '@/src/types/admin';
+import { STATS_RANGE_LABEL, getStatsDateRange, statsRangeState } from '@/src/store/stats-range';
+import type { AdminAccount, UsageStats } from '@/src/types/admin';
+
+const { useSnapshot } = require('valtio/react');
+
+type AccountRangeStats = { requests: number; tokens: number; cost: number };
+
+function toRangeStats(stats?: UsageStats): AccountRangeStats {
+  return {
+    requests: Number(stats?.total_requests ?? 0),
+    tokens: Number(stats?.total_tokens ?? 0),
+    cost: Number(stats?.total_account_cost ?? stats?.total_actual_cost ?? stats?.total_cost ?? 0),
+  };
+}
 
 /** Server-side status filters supported by GET /admin/accounts. */
 type AccountStatusFilter = 'all' | 'active' | 'unschedulable' | 'rate_limited' | 'error';
@@ -87,16 +100,23 @@ export function AccountsListScreen({ safeAreaEdges }: AccountsListScreenProps) {
   }, [accountsQuery.data]);
   const total = accountsQuery.data?.pages[0]?.total ?? items.length;
 
-  // One batch request for today's stats of every loaded account instead of N requests.
-  const accountIds = useMemo(() => items.map((item) => item.id), [items]);
-  const todayStatsQuery = useQuery({
-    queryKey: ['account-today-stats-batch', accountIds],
-    queryFn: () => getBatchAccountTodayStats(accountIds),
-    enabled: accountIds.length > 0,
-    staleTime: 60_000,
-    placeholderData: (previous) => previous,
+  // Usage for the overview's selected range (24H/7D/30D). The server has no batch
+  // endpoint for arbitrary ranges, so query each loaded account (cached per range).
+  const { key: rangeKey } = useSnapshot(statsRangeState);
+  const rangeLabel = STATS_RANGE_LABEL[rangeKey as keyof typeof STATS_RANGE_LABEL];
+  const usageRange = useMemo(() => getStatsDateRange(rangeKey), [rangeKey]);
+  const rangeStatsById = useQueries({
+    queries: items.map((account) => ({
+      queryKey: ['usage-stats', 'account', account.id, usageRange.start_date, usageRange.end_date],
+      queryFn: () => getUsageStats({ start_date: usageRange.start_date, end_date: usageRange.end_date, account_id: account.id }),
+      staleTime: 60_000,
+    })),
+    combine: (results) => {
+      const map = new Map<number, AccountRangeStats>();
+      items.forEach((account, index) => map.set(account.id, toRangeStats(results[index]?.data)));
+      return map;
+    },
   });
-  const todayStats = todayStatsQuery.data?.stats ?? {};
 
   const toggleMutation = useMutation({
     mutationFn: ({ accountId, schedulable }: { accountId: number; schedulable: boolean }) =>
@@ -168,7 +188,7 @@ export function AccountsListScreen({ safeAreaEdges }: AccountsListScreenProps) {
       const isError = getAccountError(account);
       const visualStatus = getAccountVisualStatus(account);
       const groupsText = account.groups?.map((group) => group.name).filter(Boolean).slice(0, 3).join(' · ');
-      const stats: AccountTodayStats = todayStats[String(account.id)] ?? { requests: 0, tokens: 0, cost: 0 };
+      const stats = rangeStatsById.get(account.id) ?? { requests: 0, tokens: 0, cost: 0 };
       const nextSchedulable = account.schedulable === false;
       const toggleLabel = nextSchedulable ? '恢复调度' : '暂停调度';
       const testFeedback = testFeedbackByAccountId[account.id];
@@ -195,16 +215,16 @@ export function AccountsListScreen({ safeAreaEdges }: AccountsListScreenProps) {
 
               <View className="flex-row gap-2">
                 <View className="flex-1 rounded-[14px] bg-[#f1ece2] px-3 py-3">
-                  <Text className="text-[11px] text-[#7d7468]">今日请求</Text>
-                  <Text className="mt-1 text-sm font-bold text-[#16181a]">{stats.requests ?? 0}</Text>
+                  <Text className="text-[11px] text-[#7d7468]">{rangeLabel} 请求</Text>
+                  <Text className="mt-1 text-sm font-bold text-[#16181a]">{formatTokenValue(stats.requests)}</Text>
                 </View>
                 <View className="flex-1 rounded-[14px] bg-[#f1ece2] px-3 py-3">
-                  <Text className="text-[11px] text-[#7d7468]">今日消费</Text>
-                  <Text className="mt-1 text-sm font-bold text-[#16181a]">${Number(stats.cost ?? 0).toFixed(2)}</Text>
+                  <Text className="text-[11px] text-[#7d7468]">{rangeLabel} 消费</Text>
+                  <Text className="mt-1 text-sm font-bold text-[#16181a]">${stats.cost.toFixed(2)}</Text>
                 </View>
                 <View className="flex-1 rounded-[14px] bg-[#f1ece2] px-3 py-3">
-                  <Text className="text-[11px] text-[#7d7468]">今日 Token</Text>
-                  <Text className="mt-1 text-sm font-bold text-[#16181a]">{formatTokenValue(Number(stats.tokens ?? 0))}</Text>
+                  <Text className="text-[11px] text-[#7d7468]">{rangeLabel} Token</Text>
+                  <Text className="mt-1 text-sm font-bold text-[#16181a]">{formatTokenValue(stats.tokens)}</Text>
                 </View>
               </View>
 
@@ -270,7 +290,7 @@ export function AccountsListScreen({ safeAreaEdges }: AccountsListScreenProps) {
         </Pressable>
       );
     },
-    [queryClient, testFeedbackByAccountId, testMutation, testingAccountId, todayStats, toggleMutation, togglingAccountId]
+    [queryClient, rangeLabel, rangeStatsById, testFeedbackByAccountId, testMutation, testingAccountId, toggleMutation, togglingAccountId]
   );
 
   const emptyState = useMemo(
@@ -323,7 +343,7 @@ export function AccountsListScreen({ safeAreaEdges }: AccountsListScreenProps) {
             refreshing={accountsQuery.isRefetching && !accountsQuery.isFetchingNextPage}
             onRefresh={() => {
               void accountsQuery.refetch();
-              void todayStatsQuery.refetch();
+              void queryClient.invalidateQueries({ queryKey: ['usage-stats', 'account'] });
             }}
             tintColor="#1d5f55"
           />
